@@ -67,6 +67,8 @@ erDiagram
     disciplines ||--o{ group_disciplines : "входит в"
     group_disciplines ||--o{ schedule_entries : "используется в"
 
+    schedule_entries ||--o| schedule_descriptions : "имеет описание"
+
     teachers {
         int id PK
         text full_name
@@ -112,6 +114,12 @@ erDiagram
         int pair_slot_id FK
         date lesson_date
         timestamptz created_at
+        timestamptz updated_at
+    }
+
+    schedule_descriptions {
+        int schedule_entry_id PK, FK
+        text description
     }
 ```
 
@@ -175,6 +183,7 @@ erDiagram
 | `schedule_entries → teachers` | `RESTRICT` | Нельзя удалить преподавателя, который указан в расписании |
 | `schedule_entries → rooms` | `RESTRICT` | Нельзя удалить аудиторию, которая используется в расписании |
 | `schedule_entries → pair_slots` | `RESTRICT` | Нельзя удалить время пары, которое используется в расписании |
+| `schedule_descriptions → schedule_entries` | `CASCADE` | При удалении занятия автоматически удаляется его текстовое описание |
 
 Для задания ★★ файл `db/03_generate.sql` создаёт 1000 дополнительных записей расписания с помощью `generate_series`.
 
@@ -223,7 +232,95 @@ docker compose exec db pg_restore -U postgres -d app_restore_lab4 --no-owner --n
 SELECT COUNT(*) FROM schedule_entries;
 ```
 
-После восстановления таблица `schedule_entries` содержит 1020 записей. Исходная база `app` не изменяется.
+При проверке резервной копии в рамках ЛР4 восстановлено 1020 записей. Исходная база `app` не изменяется.
+
+## Производительность
+
+В таблицу `schedule_entries` добавлено 100 000 записей
+с помощью `generate_series`. Общее количество занятий — 101 020.
+
+### Сравнение запросов до и после создания индексов
+
+| Запрос | План до | Время до, мс | План после | Время после, мс | Ускорение |
+|---|---|---:|---|---:|---:|
+| Занятия преподавателя | Seq Scan | 5.670 | Bitmap Heap Scan + Bitmap Index Scan | 2.980 | 1.90 раза |
+| Занятия аудитории | Seq Scan | 5.804 | Bitmap Heap Scan + Bitmap Index Scan | 3.808 | 1.52 раза |
+| Занятия группы по дисциплине | Seq Scan | 5.196 | Bitmap Heap Scan + Bitmap Index Scan | 3.614 | 1.44 раза |
+
+Время получено с помощью EXPLAIN ANALYZE.
+
+Для демонстрации запросов без индексов используется DROP INDEX
+внутри транзакции. После ROLLBACK индексы восстанавливаются.
+
+### Созданные индексы
+
+| Индекс | Колонки | Тип |
+|---|---|---|
+| idx_schedule_teacher_date | teacher_id, lesson_date | Составной |
+| idx_schedule_room | room_id | Обычный |
+| idx_schedule_group_discipline | group_id, discipline_id | Составной |
+| idx_schedule_pair_slot | pair_slot_id | Обычный |
+| idx_schedule_teacher_2026 | teacher_id | Частичный |
+| idx_schedule_teacher_cover | teacher_id, lesson_date INCLUDE (room_id) | Покрывающий |
+| idx_schedule_description_gin | to_tsvector('russian', description) | GIN |
+
+Все внешние ключи основной таблицы покрыты индексами.
+
+### Когда индекс не используется
+
+```sql
+EXPLAIN ANALYZE
+SELECT *
+FROM schedule_entries
+WHERE room_id > 0;
+```
+
+Условию соответствуют все 101 020 записей, поэтому планировщик
+выбирает Seq Scan. Последовательное чтение всей таблицы дешевле,
+чем обращение к каждой записи через индекс.
+
+Время выполнения — 12.792 мс.
+
+### Размеры таблиц и индексов
+
+Размеры получены с помощью pg_size_pretty, pg_table_size
+и pg_indexes_size.
+
+| Объект | Размер |
+|---|---:|
+| Таблица schedule_entries | 7584 kB |
+| Все индексы schedule_entries | 15 MB |
+| Общий размер schedule_entries | 22 MB |
+| Таблица schedule_descriptions | 7192 kB |
+| Все индексы schedule_descriptions | 2512 kB |
+| GIN-индекс | 288 kB |
+
+### ★ Особые индексы
+
+Частичный индекс используется для поиска занятий преподавателя
+до 2027 года. Время выполнения — 0.056 мс.
+
+Покрывающий индекс содержит все необходимые для запроса колонки.
+Используется Index Only Scan, время выполнения — 0.047 мс.
+Heap Fetches = 0, обращения к строкам таблицы отсутствуют.
+
+### ★★ Полнотекстовый поиск
+
+Для полнотекстового поиска создан GIN-индекс по текстовым
+описаниям занятий с использованием русского словаря.
+
+Поиск консультаций:
+
+| Способ поиска | План | Время, мс |
+|---|---|---:|
+| LIKE | Seq Scan | 16.062 |
+| GIN и оператор @@ | Bitmap Heap Scan + Bitmap Index Scan | 0.985 |
+
+Оба запроса находят 1010 записей.
+Полнотекстовый поиск выполняется примерно в 16.3 раза быстрее.
+
+GIN позволяет искать по нормализованным словам с учётом
+словоформ, в отличие от поиска по совпадению символов через LIKE.
 
 ## Что сделано по лабам
 
@@ -233,4 +330,4 @@ SELECT COUNT(*) FROM schedule_entries;
 | 2 | 15 SQL-запросов: JOIN, группировки, подзапросы, INSERT, UPDATE, DELETE, CTE, оконные функции и аналитика | `demo/lab2.sql` |
 | 3 | Созданы представления, функции, триггеры, материализованный отчёт, поиск по фильтрам и журнал изменений | `demo/lab3.sql` |
 | 4 | Реализованы транзакции, откат при ошибке, роли пользователей, гонка и её исправление с помощью блокировки | `demo/lab4.sql`, `demo/race.sql`, `demo/race_fixed.sql` |
-| 5 | — | `demo/lab5.sql` |
+| 5 | Сгенерировано 100 000 дополнительных занятий, созданы индексы, сравнены планы и время запросов, реализован полнотекстовый поиск | `demo/lab5.sql` |
