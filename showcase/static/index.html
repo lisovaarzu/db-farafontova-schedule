@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Расписание вуза</title>
+    <link rel="stylesheet" href="/style.css">
+    <script defer src="/app.js"></script>
+</head>
+<body>
+
+    <!-- Боковое меню -->
+    <aside class="sidebar">
+        <div class="brand">
+            <div class="logo">Р</div>
+            <div>Расписание<small>Учебный отдел</small></div>
+        </div>
+
+        <nav>
+            <a href="#schedule" class="active">▦ Расписание</a>
+            <a href="#report">▤ Преподаватели</a>
+            <a href="#rooms">▣ Аудитории</a>
+        </nav>
+        
+        <div id="connection">Подключение к базе...</div>
+    </aside>
+
+    <main>
+        <header class="header">
+            <div>
+                <p class="subtitle">Управление учебным процессом</p>
+                <h1>Расписание занятий</h1>
+            </div>
+            <button class="primary" id="add" disabled>
+                + Добавить занятие
+            </button>
+        </header>
+
+        <!-- Основная статистика -->
+        <section class="metrics">
+            <article>
+                <span>Занятий в базе</span>
+                <strong id="total">—</strong>
+            </article>
+            <article>
+                <span>Занятий на неделе</span>
+                <strong id="weekly">—</strong>
+            </article>
+            <article>
+                <span>Преподавателей на неделе</span>
+                <strong id="teacher-count">—</strong>
+            </article>
+        </section>
+
+        <div id="notice" role="status"></div>
+
+        <!-- Календарь расписания -->
+        <section class="panel" id="schedule">
+            <div class="section-header">
+                <h2>Учебная неделя</h2>
+
+                <div class="week-nav">
+                    <button id="prev" aria-label="Предыдущая неделя">‹</button>
+                    <input type="date" id="week" value="2027-01-04">
+                    <button id="next" aria-label="Следующая неделя">›</button>
+                </div>
+            </div>
+
+            <div class="filters">
+                <label>Группа
+                    <select id="group"></select>
+                </label>
+
+                <label>Преподаватель
+                    <select id="teacher"></select>
+                </label>
+
+                <label>Аудитория
+                    <select id="room"></select>
+                </label>
+
+                <form id="search-form">
+                    <label>Поиск по описанию
+                        <div class="search">
+                            <input id="keyword" placeholder="Консультация">
+                            <button type="submit">Найти</button>
+                        </div>
+                    </label>
+                </form>
+            </div>
+
+            <div class="calendar-scroll">
+                <table id="calendar">
+                    <thead></thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+
+            <p id="visible-count"></p>
+        </section>
+
+        <!-- Отчёт из представления PostgreSQL -->
+        <section class="panel" id="report">
+            <div class="section-header">
+                <h2>Нагрузка преподавателей</h2>
+            <div class="week-nav">
+                <button id="report-prev">‹</button>
+                <input type="date" id="report-week" aria-label="Неделя отчёта">
+                <button id="report-next">›</button>
+            </div>            
+        </div>
+
+            <div id="bars"></div>
+        </section>
+        
+        <!-- Раздел аудиторий -->
+        <section class="panel" id="rooms" hidden>
+            <div class="section-header">
+                <h2>Занятость аудиторий</h2>
+
+                <div class="week-nav">
+                    <label>
+                        Дата
+                        <input type="date" id="rooms-date">
+                    </label>
+                </div>
+            </div>
+
+            <div class="rooms-legend">
+                <span>● Есть занятие</span>
+                <span>○ Нет занятия</span>
+            </div>
+
+            <div id="rooms-grid"></div>
+        </section>
+    </main>
+
+    <!-- Окно добавления занятия -->
+    <dialog id="lesson-dialog">
+        <form id="lesson-form">
+            <div class="section-header">
+                <h2>Новое занятие</h2>
+                <button type="button" id="close">×</button>
+            </div>
+
+            <p class="subtitle">
+                База автоматически проверит занятость аудитории.
+            </p>
+
+            <div class="form-grid">
+                <label>Дата
+                    <input type="date" name="lesson_date" required>
+                </label>
+
+                <label>Номер пары
+                    <select name="pair_slot_id" required></select>
+                </label>
+
+                <label>Группа
+                    <select name="group_id" required></select>
+                </label>
+
+                <label>Дисциплина
+                    <select name="discipline_id" required></select>
+                </label>
+
+                <label>Преподаватель
+                    <select name="teacher_id" required></select>
+                </label>
+
+                <label>Аудитория
+                    <select name="room_id" required></select>
+                </label>
+            </div>
+
+            <div id="form-error" role="alert"></div>
+
+            <div class="actions">
+                <button type="button" id="cancel">Отмена</button>
+                <button class="primary" type="submit" id="save">
+                    Сохранить занятие
+                </button>
+            </div>
+        </form>
+    </dialog>
+
+</body>
+</html>
