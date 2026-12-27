@@ -7,15 +7,15 @@ WHERE lesson_date = DATE '2026-12-03'
 UPDATE pair_slots
 SET starts_at = TIME '19:30',
     ends_at = TIME '20:50'
-WHERE pair_number = 10;
+WHERE pair_number = 10;      -- Создаём такое же пересечение пар, как в race.sql
 
 
 -- [A] Первый пользователь добавляет занятие через безопасную функцию
 BEGIN;
 
-SELECT add_schedule_lesson_safe(
+SELECT add_schedule_lesson_safe( -- Вместо обычного INSERT используем безопасную функцию
     1, 1, 1, 1, 9, DATE '2026-12-03'
-) AS new_entry_id;
+) AS new_entry_id;           -- Первый пользователь блокирует аудиторию и добавляет занятие
 
 
 -- [B] Второй пользователь ждёт освобождения блокировки
@@ -25,15 +25,16 @@ BEGIN;
 
 SELECT add_schedule_lesson_safe(
     2, 2, 2, 1, 10, DATE '2026-12-03'
-) AS new_entry_id;
+) AS new_entry_id;           -- Второй пользователь пытается занять ту же аудиторию, но вынужден ждать
 
 
 -- [A] Первый пользователь сохраняет изменения
-COMMIT;
+COMMIT;                      -- Сохраняем первое занятие и освобождаем блокировку
+-- Второй пользователь продолжает работу, но триггер теперь видит первое занятие и выдаёт ошибку.
 
 
 -- [B] Второй пользователь отменяет неудачную транзакцию
-ROLLBACK;
+ROLLBACK;                    -- Второе занятие не добавляется
 
 
 -- [check] Нет ли пересекающихся занятий в одной аудитории?
@@ -51,7 +52,7 @@ SELECT NOT EXISTS (
       AND a.lesson_date = DATE '2026-12-03'
       AND pa.starts_at < pb.ends_at
       AND pb.starts_at < pa.ends_at
-) AS no_conflicts;
+) AS no_conflicts;           -- TRUE — конфликтов нет, бизнес-правило соблюдено
 
 
 -- [cleanup] Удаление тестовых занятий и восстановление времени

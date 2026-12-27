@@ -7,23 +7,23 @@ WHERE building = 'A'
 
 -- [A] Первое чтение на уровне REPEATABLE READ
 -- expect: value 30
-BEGIN ISOLATION LEVEL REPEATABLE READ;
+BEGIN ISOLATION LEVEL REPEATABLE READ; -- Используем один снимок данных на всю транзакцию
 
 SELECT capacity
 FROM rooms
 WHERE building = 'A'
-  AND room_number = '101';
+  AND room_number = '101';   -- Первое чтение 30, создаётся снимок данных
 
 
 -- [B] Другой пользователь изменяет вместимость
 BEGIN;
 
-UPDATE rooms
-SET capacity = 35
-WHERE building = 'A'
+UPDATE rooms                 -- 8 Чтение не блокирует запись благодаря MVCC (многоверсионность данных).
+SET capacity = 35            -- При изменении строки создаётся новая версия, старая остаётся доступна читателю.
+WHERE building = 'A'         -- Один пользователь читает старую версию, другой работает с новой.
   AND room_number = '101';
 
-COMMIT;
+COMMIT;                      -- Второй пользователь спокойно сохраняет изменения, не дожидаясь первого
 
 
 -- [A] Повторное чтение той же аудитории
@@ -31,9 +31,9 @@ COMMIT;
 SELECT capacity
 FROM rooms
 WHERE building = 'A'
-  AND room_number = '101';
+  AND room_number = '101';   -- Второе чтение тоже 30, так как используем прежний снимок данных
 
-COMMIT;
+COMMIT;                      -- После завершения новая транзакция сможет увидеть значение 35
 
 
 -- [cleanup] Восстановление исходной вместимости
